@@ -1,0 +1,14 @@
+---
+description: Read NEXT_STEPS.md when continuing Acquire game development
+alwaysApply: true
+---
+
+# Acquire Game - Development Continuation
+
+When the user asks to continue development, implement features, or work on this project:
+
+1. **Read `NEXT_STEPS.md` first** – It contains the implementation plan for Phases 2–5.
+2. **Follow phases in order** – Phase 2 → 3 → 4 → 5. Do not skip ahead.
+3. **Reference docs** – Use `docs/rules.md` and `docs/engine.md` for game logic.
+
+The project is a multiplayer Acquire board game. Phase 1 (scaffold, auth, rooms, Socket.IO) is complete. Remaining work is the game engine, tile placement, mergers, and end-game scoring.

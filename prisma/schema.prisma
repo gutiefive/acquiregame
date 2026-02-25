@@ -1,0 +1,113 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// NextAuth required models
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+
+  accounts Account[]
+  sessions Session[]
+  roomsHosted Room[]       @relation("RoomHost")
+  roomPlayers RoomPlayer[]
+}
+
+// Game models
+model Room {
+  id        String   @id @default(cuid())
+  hostId    String
+  status    String   @default("lobby") // lobby | playing | finished
+  createdAt DateTime @default(now())
+
+  host   User         @relation("RoomHost", fields: [hostId], references: [id], onDelete: Cascade)
+  players RoomPlayer[]
+  game   Game?
+}
+
+model RoomPlayer {
+  id          String   @id @default(cuid())
+  roomId      String
+  userId      String
+  seatIndex   Int
+  isReady     Boolean  @default(false)
+  isConnected Boolean  @default(true)
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@unique([roomId, seatIndex])
+}
+
+model Game {
+  id        String   @id @default(cuid())
+  roomId    String   @unique
+  status    String   @default("playing") // playing | finished
+  stateJson String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  room  Room       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  events GameEvent[]
+}
+
+model GameEvent {
+  id         String   @id @default(cuid())
+  roomId     String
+  seq        Int
+  type       String
+  payloadJson String  @db.Text
+  createdAt  DateTime @default(now())
+
+  game Game @relation(fields: [roomId], references: [roomId], onDelete: Cascade)
+
+  @@unique([roomId, seq])
+}
