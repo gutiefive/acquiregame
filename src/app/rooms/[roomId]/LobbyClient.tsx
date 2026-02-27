@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createSocket } from "@/lib/socket-client";
 import type { Room } from "@/types/room";
@@ -153,6 +154,13 @@ export function LobbyClient({
             Need at least 2 players ready to start
           </p>
         )}
+
+        <Link
+          href={`/game/${room.id}`}
+          className="mt-4 block w-full rounded-lg border border-stone-300 py-3 text-center font-medium text-stone-600 hover:bg-stone-100"
+        >
+          Preview Board UI
+        </Link>
       </div>
     </div>
   );

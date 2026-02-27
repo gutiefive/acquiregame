@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getRoom, setReady } from "@/lib/rooms";
+import { getRoom } from "@/lib/rooms";
 import { prisma } from "@/lib/prisma";
+import { createInitialState } from "@/lib/engine/init";
 
 export async function POST(
   _req: Request,
@@ -37,22 +38,10 @@ export async function POST(
     );
   }
 
-  // Phase 2: Create actual game state via engine
-  // For Phase 1 MVP: create placeholder game state
-  const initialState = {
-    phase: "lobby",
-    players: room.players.map((p, i) => ({
-      userId: p.userId,
-      seatIndex: i,
-      cash: 6000,
-      shares: {} as Record<string, number>,
-      hand: [] as string[],
-    })),
-    board: {} as Record<string, string>,
-    chains: [] as unknown[],
-    tileBag: [] as string[],
-    currentPlayerIndex: 0,
-  };
+  const playerUserIds = room.players
+    .sort((a, b) => a.seatIndex - b.seatIndex)
+    .map((p) => p.userId);
+  const initialState = createInitialState(playerUserIds);
 
   await prisma.$transaction([
     prisma.room.update({

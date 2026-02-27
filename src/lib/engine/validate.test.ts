@@ -1,0 +1,76 @@
+import { describe, it, expect } from "vitest";
+import { validateAction } from "./validate";
+import { createInitialState } from "./init";
+import type { GameState } from "./types";
+
+function stateWithHand(playerIndex: number, tileId: string): GameState {
+  const state = createInitialState(["p1", "p2"], () => 0.5) as GameState;
+  state.players[playerIndex].hand = [tileId, "2A", "3A", "4A", "5A", "6A"];
+  return state;
+}
+
+describe("validateAction", () => {
+  it("rejects place_tile when not player's turn", () => {
+    const state = stateWithHand(0, "1A");
+    const result = validateAction(state, { type: "place_tile", tileId: "1A" }, "p2");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("turn");
+  });
+
+  it("accepts valid place_tile", () => {
+    const state = stateWithHand(0, "1A");
+    const result = validateAction(state, { type: "place_tile", tileId: "1A" }, "p1");
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects place_tile when tile not in hand", () => {
+    const state = stateWithHand(0, "1A");
+    const result = validateAction(state, { type: "place_tile", tileId: "12I" }, "p1");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("hand");
+  });
+
+  it("rejects place_tile when cell occupied", () => {
+    const state = stateWithHand(0, "1A");
+    state.board["1A"] = "worldwide";
+    const result = validateAction(state, { type: "place_tile", tileId: "1A" }, "p1");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("occupied");
+  });
+
+  it("accepts declare_end_game when conditions met", () => {
+    const state = stateWithHand(0, "1A");
+    state.phase = "buy_stock";
+    state.chains = [
+      { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 41, stockPrice: 4100, availableShares: 20, isSafe: true },
+    ];
+    const result = validateAction(state, { type: "declare_end_game" }, "p1");
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects declare_end_game when conditions not met", () => {
+    const state = stateWithHand(0, "1A");
+    state.phase = "buy_stock";
+    state.chains = [
+      { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 5, stockPrice: 500, availableShares: 20, isSafe: false },
+    ];
+    const result = validateAction(state, { type: "declare_end_game" }, "p1");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("End conditions");
+  });
+
+  it("rejects place_tile when merging two safe chains", () => {
+    const state = stateWithHand(0, "3A");
+    state.board["1A"] = "worldwide";
+    state.board["2A"] = "worldwide";
+    state.board["4A"] = "american";
+    state.board["5A"] = "american";
+    state.chains = [
+      { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 11, stockPrice: 1100, availableShares: 14, isSafe: true },
+      { id: "american", name: "American", color: "#E07850", size: 11, stockPrice: 1100, availableShares: 14, isSafe: true },
+    ];
+    const result = validateAction(state, { type: "place_tile", tileId: "3A" }, "p1");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("safe");
+  });
+});

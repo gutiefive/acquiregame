@@ -1,5 +1,10 @@
 import { Server as SocketServer } from "socket.io";
 import { getRoom, setConnected } from "./rooms";
+import { prisma } from "./prisma";
+import type { GameState } from "./engine/types";
+import { actionSchema } from "./engine/actions";
+import { validateAction } from "./engine/validate";
+import { applyAction } from "./engine/reducer";
 
 export function setupSocketHandlers(io: SocketServer) {
   io.on("connection", (socket) => {
@@ -20,6 +25,13 @@ export function setupSocketHandlers(io: SocketServer) {
       }
     };
 
+    const broadcastGameState = async (state: GameState, events?: unknown[]) => {
+      io.to(roomId).emit("game:state", state);
+      if (events?.length) {
+        io.to(roomId).emit("game:events", events);
+      }
+    };
+
     setConnected(roomId, userId, true).then(() => broadcastRoomState());
 
     socket.on("disconnect", async () => {
@@ -32,21 +44,88 @@ export function setupSocketHandlers(io: SocketServer) {
       await broadcastRoomState();
     });
 
-    socket.on("action:request", (payload: unknown) => {
-      // Phase 2+: game actions - for now just acknowledge
-      // Server will validate and apply in game engine
-      socket.emit("action:rejected", {
-        error: "Game not started yet",
+    socket.on("action:request", async (payload: unknown) => {
+      const room = await getRoom(roomId);
+      if (room?.status !== "playing") {
+        socket.emit("action:rejected", { error: "Game not started" });
+        return;
+      }
+
+      const parseResult = actionSchema.safeParse(payload);
+      if (!parseResult.success) {
+        const errMsg =
+          parseResult.error.issues?.[0]?.message ??
+          parseResult.error.message ??
+          "Invalid action";
+        socket.emit("action:rejected", { error: errMsg });
+        return;
+      }
+
+      const game = await prisma.game.findUnique({
+        where: { roomId },
       });
+      if (!game) {
+        socket.emit("action:rejected", { error: "Game not found" });
+        return;
+      }
+
+      const state = JSON.parse(game.stateJson) as GameState;
+      const validation = validateAction(state, parseResult.data, userId);
+      if (!validation.ok) {
+        socket.emit("action:rejected", { error: validation.error });
+        return;
+      }
+
+      const { state: nextState, events } = applyAction(
+        state,
+        parseResult.data,
+        userId
+      );
+
+      if (events.some((e) => e.type === "error")) {
+        socket.emit("action:rejected", {
+          error: events.find((e) => e.type === "error")?.payload ?? "Action failed",
+        });
+        return;
+      }
+
+      await prisma.game.update({
+        where: { roomId },
+        data: { stateJson: JSON.stringify(nextState) },
+      });
+
+      let seq = 0;
+      const lastEvent = await prisma.gameEvent.findFirst({
+        where: { roomId },
+        orderBy: { seq: "desc" },
+      });
+      if (lastEvent) seq = lastEvent.seq;
+
+      for (const ev of events) {
+        seq++;
+        await prisma.gameEvent.create({
+          data: {
+            roomId,
+            seq,
+            type: ev.type,
+            payloadJson: JSON.stringify(ev.payload ?? {}),
+          },
+        });
+      }
+
+      await broadcastGameState(nextState, events);
     });
 
     socket.on("game:request_state", async () => {
-      // On reconnect, client requests latest snapshot
-      // Phase 2+: emit game:state
       const room = await getRoom(roomId);
-      if (room?.status === "playing") {
-        // Will be implemented in Phase 2 with game state
-        // io.to(roomId).emit("game:state", gameState);
+      if (room?.status !== "playing") return;
+
+      const game = await prisma.game.findUnique({
+        where: { roomId },
+      });
+      if (game) {
+        const state = JSON.parse(game.stateJson) as GameState;
+        socket.emit("game:state", state);
       }
     });
   });
