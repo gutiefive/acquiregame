@@ -8,13 +8,16 @@ type BoardCellProps = {
   tileId: string;
   cellValue?: ChainId | "founded";
   isPlaceTarget?: boolean;
+  isHQ?: boolean;
+  isPendingFounding?: boolean;
   onClick?: () => void;
 };
 
-export function BoardCell({ tileId, cellValue, isPlaceTarget, onClick }: BoardCellProps) {
+export function BoardCell({ tileId, cellValue, isPlaceTarget, isHQ, isPendingFounding, onClick }: BoardCellProps) {
   const isEmpty = !cellValue;
   const chainColor = cellValue && cellValue !== "founded" ? CHAIN_INFO[cellValue as ChainId]?.color : undefined;
   const chainInitial = cellValue && cellValue !== "founded" ? cellValue.charAt(0).toUpperCase() : undefined;
+  const showHQBuilding = isHQ || (cellValue === "founded" && isPendingFounding);
   const Component = onClick ? "button" : "div";
 
   return (
@@ -34,9 +37,10 @@ export function BoardCell({ tileId, cellValue, isPlaceTarget, onClick }: BoardCe
       ) : (
         <TilePiece
           tileId={tileId}
-          chainColor={chainColor}
+          chainColor={showHQBuilding && !chainColor ? "#B8860B" : chainColor}
           chainInitial={chainInitial}
-          isFounded={cellValue === "founded"}
+          isFounded={cellValue === "founded" && !isPendingFounding}
+          isHQ={showHQBuilding}
           size="sm"
           as="div"
           className="shadow-[2px_2px_4px_rgba(0,0,0,0.25)]"

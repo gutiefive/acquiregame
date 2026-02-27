@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { createSocket } from "@/lib/socket-client";
 import type { GameState, Chain, MergerState, PlayerFinalScore } from "@/lib/engine/types";
 import { CHAIN_INFO } from "@/lib/engine/types";
+import { getAdjacentTiles } from "@/lib/engine/rules/board";
+import { hasValidPlacement } from "@/lib/engine/validate";
 import { BoardCell } from "./components/BoardCell";
 import { TilePiece } from "./components/TilePiece";
 
@@ -127,7 +130,16 @@ function MergerPanel({
           Waiting for {resolvingPlayer && players.find((p) => p.id === resolvingPlayer.userId)?.name} to resolve shares...
         </p>
       ) : myShares <= 0 ? (
-        <p className="text-sm text-stone-500">No shares in {CHAIN_INFO[currentDefunct.chainId as keyof typeof CHAIN_INFO]?.name ?? currentDefunct.chainId}</p>
+        <div className="space-y-2">
+          <p className="text-sm text-stone-500">No shares in {CHAIN_INFO[currentDefunct.chainId as keyof typeof CHAIN_INFO]?.name ?? currentDefunct.chainId}</p>
+          <button
+            type="button"
+            onClick={() => onKeep(currentDefunct.chainId)}
+            className="rounded bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+          >
+            Continue
+          </button>
+        </div>
       ) : (
         <div className="space-y-2">
           <p className="text-xs">You have {myShares} shares. Choose:</p>
@@ -181,8 +193,8 @@ const PREVIEW_STATE: GameState = {
     "4A": "american",
   },
   chains: [
-    { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 3, stockPrice: 300, availableShares: 22, isSafe: false },
-    { id: "american", name: "American", color: "#E07850", size: 2, stockPrice: 200, availableShares: 23, isSafe: false },
+    { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 3, stockPrice: 300, availableShares: 22, isSafe: false, foundingTileId: "1A" },
+    { id: "american", name: "American", color: "#E07850", size: 2, stockPrice: 200, availableShares: 23, isSafe: false, foundingTileId: "3A" },
   ],
   tileBag: [],
   currentPlayerIndex: 0,
@@ -225,6 +237,19 @@ export function GameClient({
     s.on("game:state", (state: GameState) => {
       setGameState(state);
       if (state.phase === "finished") setActiveTab("scores");
+      else if (
+        state.phase === "buy_stock" &&
+        state.players[state.currentPlayerIndex]?.userId === currentUserId
+      ) {
+        setActiveTab("actions");
+      } else if (
+        state.phase === "merger" &&
+        state.mergerState &&
+        (state.players[state.mergerState.mergemakerIndex]?.userId === currentUserId ||
+          state.players[state.mergerState.resolvingPlayerIndex]?.userId === currentUserId)
+      ) {
+        setActiveTab("actions");
+      }
       const actingPlayer =
         state.phase === "merger" && state.mergerState
           ? state.players[state.mergerState.resolvingPlayerIndex]
@@ -254,6 +279,17 @@ export function GameClient({
     }
   }, [socket, connected]);
 
+  useEffect(() => {
+    if (!socket?.connected || !gameState) return;
+    const actingPlayer =
+      gameState.phase === "merger" && gameState.mergerState
+        ? gameState.players[gameState.mergerState.resolvingPlayerIndex]
+        : gameState.players[gameState.currentPlayerIndex];
+    if (!actingPlayer?.userId.startsWith("ai-bot-")) return;
+    const id = setInterval(() => socket.emit("ai:request_turn"), 1000);
+    return () => clearInterval(id);
+  }, [socket, gameState]);
+
   const displayState = gameState ?? PREVIEW_STATE;
   const isPreview = !gameState;
   const currentPlayer = displayState.players[displayState.currentPlayerIndex];
@@ -264,7 +300,12 @@ export function GameClient({
 
   const handleCellClick = (tileId: string) => {
     if (isPreview || !gameState || !selectedTile || !isMyTurn) return;
-    if (gameState.phase !== "place_tile") return;
+    const canPlaceDuringFound =
+      gameState.phase === "found_chain" &&
+      !gameState.board[tileId] &&
+      selectedTile === tileId &&
+      getAdjacentTiles(tileId).some((adj) => gameState!.board[adj] === "founded");
+    if (gameState.phase !== "place_tile" && !canPlaceDuringFound) return;
     if (gameState.board[tileId]) return;
     if (selectedTile !== tileId) return;
     sendAction({ type: "place_tile", tileId });
@@ -289,6 +330,12 @@ export function GameClient({
   const handleSkipBuy = () => {
     if (isPreview || !gameState || !isMyTurn || gameState.phase !== "buy_stock") return;
     sendAction({ type: "skip_buy" });
+  };
+
+  const handleDiscardTile = (tileId: string) => {
+    if (isPreview || !gameState || !isMyTurn || gameState.phase !== "place_tile") return;
+    sendAction({ type: "discard_tile", tileId });
+    setSelectedTile(null);
   };
 
   const handleMergerSurvivor = (survivorChainId: string) => {
@@ -338,7 +385,9 @@ export function GameClient({
   return (
     <div className="flex min-h-screen flex-col bg-stone-100">
       <header className="flex items-center justify-between border-b border-stone-200 bg-white px-6 py-3">
-        <h1 className="text-xl font-bold text-stone-800">Acquire</h1>
+        <Link href="/" className="text-xl font-bold text-stone-800 hover:text-amber-700 transition-colors">
+          Acquire
+        </Link>
         <div className="flex items-center gap-4">
           <span className={`text-sm ${connected ? "text-green-600" : "text-amber-600"}`}>
             {connected ? "Connected" : "Connecting..."}
@@ -416,8 +465,47 @@ export function GameClient({
                         const cell = displayState.board[tileId];
                         const isEmpty = !cell;
                         const hasTile = myPlayer?.hand.includes(tileId);
-                        const canPlace = !isPreview && isMyTurn && displayState.phase === "place_tile" && isEmpty && hasTile && selectedTile === tileId;
-                        const isPlaceTarget = hasTile && selectedTile === tileId && isEmpty;
+                        const adjacentToFounded = getAdjacentTiles(tileId).some(
+                          (adj) => displayState.board[adj] === "founded"
+                        );
+                        const hasAdjacentChain = getAdjacentTiles(tileId).some(
+                          (adj) => {
+                            const v = displayState.board[adj];
+                            return v && v !== "founded";
+                          }
+                        );
+                        const allChainsFounded = displayState.chains.length >= 7;
+                        const canFoundHere =
+                          !hasAdjacentChain && !allChainsFounded && displayState.phase === "place_tile";
+                        const canPlace =
+                          !isPreview &&
+                          isMyTurn &&
+                          isEmpty &&
+                          hasTile &&
+                          selectedTile === tileId &&
+                          (displayState.phase === "place_tile"
+                            ? hasAdjacentChain || canFoundHere
+                            : displayState.phase === "found_chain" && adjacentToFounded);
+                        const isPlaceTarget =
+                          hasTile &&
+                          selectedTile === tileId &&
+                          isEmpty &&
+                          (displayState.phase === "place_tile"
+                            ? hasAdjacentChain || canFoundHere
+                            : displayState.phase === "found_chain" && adjacentToFounded);
+
+                        const chain = cell && cell !== "founded" ? displayState.chains.find((c) => c.id === cell) : undefined;
+                        const foundingTileId =
+                          chain?.foundingTileId ??
+                          (chain
+                            ? Object.entries(displayState.board)
+                                .filter(([, cid]) => cid === chain.id)
+                                .map(([t]) => t)
+                                .sort()[0]
+                            : undefined);
+                        const isHQ = !!(chain && (foundingTileId === tileId || chain.size === 1));
+                        const isPendingFounding =
+                          cell === "founded" && displayState.pendingFoundTileId === tileId;
 
                         return (
                           <BoardCell
@@ -425,6 +513,8 @@ export function GameClient({
                             tileId={tileId}
                             cellValue={cell}
                             isPlaceTarget={isPlaceTarget}
+                            isHQ={isHQ}
+                            isPendingFounding={isPendingFounding}
                             onClick={canPlace ? () => handleCellClick(tileId) : undefined}
                           />
                         );
@@ -543,7 +633,16 @@ export function GameClient({
                         .filter((c) => c.availableShares > 0)
                         .map((c) => (
                           <div key={c.id} className="mb-2 flex items-center justify-between gap-2">
-                            <span className="text-sm">{c.name} (${c.stockPrice})</span>
+                            <span className="flex items-center gap-1.5 text-sm">
+                              {c.name} (${c.stockPrice})
+                              <span
+                                className="inline-flex items-center rounded px-1 py-0.5 text-[10px] font-bold text-white"
+                                style={{ backgroundColor: c.color }}
+                                title="Headquarters"
+                              >
+                                HQ
+                              </span>
+                            </span>
                             <div className="flex gap-1">
                               {[1, 2, 3].map((n) => (
                                 <button
@@ -624,24 +723,120 @@ export function GameClient({
         </div>
 
         <div className="rounded-xl border-2 border-amber-800/30 bg-gradient-to-b from-amber-50 to-amber-100/50 p-5 shadow-lg">
+          {!isPreview &&
+            isMyTurn &&
+            displayState.phase === "buy_stock" && (
+            <div className="mb-4 rounded-lg border-2 border-amber-600/50 bg-amber-200/60 p-3">
+              <p className="text-sm font-semibold text-amber-900">
+                Your turn — buy shares or skip in the <strong>Actions</strong> panel
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab("actions")}
+                className="mt-2 rounded bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+              >
+                Go to Actions
+              </button>
+            </div>
+          )}
+          {!isPreview &&
+            isMyTurn &&
+            displayState.phase === "merger" &&
+            gameState?.mergerState &&
+            (gameState.players[gameState.mergerState.mergemakerIndex]?.userId === currentUserId ||
+              gameState.players[gameState.mergerState.resolvingPlayerIndex]?.userId === currentUserId) && (
+            <div className="mb-4 rounded-lg border-2 border-amber-600/50 bg-amber-200/60 p-3">
+              <p className="text-sm font-semibold text-amber-900">
+                Your turn — resolve merger in the <strong>Actions</strong> panel
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab("actions")}
+                className="mt-2 rounded bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-700"
+              >
+                Go to Actions
+              </button>
+            </div>
+          )}
+          {!isPreview && !isMyTurn && (
+            <div className="mb-4 rounded-lg border border-stone-300 bg-stone-100 p-3">
+              <p className="text-sm text-stone-600">
+                Waiting for {(currentPlayer && players.find((p) => p.id === currentPlayer.userId)?.name) ?? "opponent"}...
+              </p>
+            </div>
+          )}
+          {!isPreview &&
+            isMyTurn &&
+            displayState.phase === "place_tile" &&
+            gameState &&
+            !hasValidPlacement(gameState, currentUserId) && (
+            <div className="mb-4 rounded-lg border-2 border-amber-600/50 bg-amber-200/60 p-3">
+              <p className="mb-2 text-sm font-semibold text-amber-900">
+                No valid placement — discard a tile to draw a new one:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {myPlayer?.hand.map((tileId) => (
+                  <button
+                    key={tileId}
+                    type="button"
+                    onClick={() => handleDiscardTile(tileId)}
+                    className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white shadow hover:bg-amber-700"
+                  >
+                    Discard {tileId}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <h3 className="mb-3 text-sm font-semibold text-amber-900/80">Your tiles</h3>
           <div className="flex flex-wrap justify-center gap-3">
             {myPlayer?.hand.map((tileId) => (
-              <TilePiece
-                key={tileId}
-                tileId={tileId}
-                size="md"
-                selected={selectedTile === tileId}
-                disabled={isPreview || !isMyTurn || displayState.phase !== "place_tile"}
-                onClick={() => setSelectedTile(selectedTile === tileId ? null : tileId)}
-              />
+              <div key={tileId} className="flex flex-col items-center gap-1">
+                <TilePiece
+                  tileId={tileId}
+                  size="md"
+                  selected={selectedTile === tileId}
+                  disabled={
+                    isPreview ||
+                    !isMyTurn ||
+                    (displayState.phase !== "place_tile" && displayState.phase !== "found_chain")
+                  }
+                  onClick={() => setSelectedTile(selectedTile === tileId ? null : tileId)}
+                />
+                {!isPreview &&
+                  isMyTurn &&
+                  displayState.phase === "place_tile" &&
+                  gameState &&
+                  !hasValidPlacement(gameState, currentUserId) && (
+                  <button
+                    type="button"
+                    onClick={() => handleDiscardTile(tileId)}
+                    className="rounded bg-amber-600/80 px-2 py-1 text-xs font-medium text-white hover:bg-amber-700"
+                  >
+                    Discard & draw
+                  </button>
+                )}
+              </div>
             ))}
           </div>
-          {selectedTile && displayState.phase === "place_tile" && !isPreview && (
-            <p className="mt-3 text-center text-sm text-amber-900/70">
-              Selected <span className="font-bold">{selectedTile}</span> — click the matching cell on the board to place
-            </p>
-          )}
+          {selectedTile &&
+            (displayState.phase === "place_tile" || displayState.phase === "found_chain") &&
+            !isPreview && (
+              <p className="mt-3 text-center text-sm text-amber-900/70">
+                {displayState.phase === "found_chain"
+                  ? `Selected ${selectedTile} — click the matching cell next to your founding tile to add it`
+                  : displayState.chains.length >= 7
+                    ? `Selected ${selectedTile} — place next to an existing chain`
+                    : `Selected ${selectedTile} — click the matching cell on the board to place`}
+              </p>
+            )}
+          {displayState.chains.length >= 7 &&
+            displayState.phase === "place_tile" &&
+            !isPreview && (
+              <p className="mt-2 text-center text-xs text-amber-800/60">
+                All 7 chains are on the board — you must place tiles next to existing chains to grow or merge them.
+              </p>
+            )}
         </div>
       </main>
     </div>

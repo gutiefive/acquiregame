@@ -6,7 +6,7 @@
 import type { GameState, ChainId } from "@/lib/engine/types";
 import type { GameAction } from "@/lib/engine/actions";
 import { getAdjacentTiles } from "@/lib/engine/rules/board";
-import { validateAction } from "@/lib/engine/validate";
+import { validateAction, hasValidPlacement } from "@/lib/engine/validate";
 
 const AI_USER_PREFIX = "ai-bot-";
 
@@ -50,15 +50,25 @@ export function getAIAction(state: GameState, playerId: string): GameAction | nu
   if (state.phase === "finished") return null;
 
   if (state.phase === "place_tile") {
+    const onBoard = new Set(state.chains.map((c) => c.id));
+    const availableToFound = (["worldwide", "american", "festival", "imperial", "continental", "tower", "luxor"] as ChainId[]).filter(
+      (id) => !onBoard.has(id)
+    );
     const hand = currentPlayer.hand;
     const validMoves: { tileId: string; cellId: string }[] = [];
     for (const tileId of hand) {
       if (state.board[tileId]) continue;
       const adjacent = getAdjacentChains(state, tileId);
       if (adjacent.length >= 2 && wouldMergeTwoSafe(state, adjacent)) continue;
+      if (adjacent.length === 0 && availableToFound.length === 0) continue;
       validMoves.push({ tileId, cellId: tileId });
     }
-    if (validMoves.length === 0) return null;
+    if (validMoves.length === 0) {
+      if (!hasValidPlacement(state, playerId) && hand.length > 0) {
+        return { type: "discard_tile", tileId: pickRandom(hand) };
+      }
+      return null;
+    }
     const move = pickRandom(validMoves);
     return { type: "place_tile", tileId: move.tileId };
   }
@@ -79,14 +89,17 @@ export function getAIAction(state: GameState, playerId: string): GameAction | nu
     const bought = state.stocksBoughtThisTurn ?? 0;
     const remaining = 3 - bought;
     if (remaining <= 0) return { type: "skip_buy" };
-    const affordable = state.chains
-      .filter((c) => c.availableShares > 0 && currentPlayer.cash >= c.stockPrice)
-      .sort((a, b) => (b.stockPrice * (currentPlayer.shares[b.id] ?? 0)) - (a.stockPrice * (currentPlayer.shares[a.id] ?? 0)));
+    const affordable = state.chains.filter(
+      (c) => c.availableShares > 0 && c.stockPrice > 0 && currentPlayer.cash >= c.stockPrice
+    );
     if (affordable.length === 0) return { type: "skip_buy" };
-    const chain = affordable[0]!;
+    const sorted = [...affordable].sort(
+      (a, b) => (b.stockPrice * (currentPlayer.shares[b.id] ?? 0)) - (a.stockPrice * (currentPlayer.shares[a.id] ?? 0))
+    );
+    const chain = sorted[0]!;
     const maxAfford = Math.min(remaining, Math.floor(currentPlayer.cash / chain.stockPrice), chain.availableShares);
     if (maxAfford <= 0) return { type: "skip_buy" };
-    const count = Math.random() < 0.3 ? 0 : Math.min(maxAfford, 1 + Math.floor(Math.random() * 2));
+    const count = Math.min(maxAfford, Math.random() < 0.15 ? 0 : 1 + Math.floor(Math.random() * 2));
     if (count <= 0) return { type: "skip_buy" };
     return { type: "buy_stock", chainId: chain.id, count };
   }
@@ -106,7 +119,7 @@ export function getAIAction(state: GameState, playerId: string): GameAction | nu
     const defunct = ms.defunctChains[ms.currentDefunctIndex];
     if (!defunct) return null;
     const myShares = currentPlayer.shares[defunct.chainId] ?? 0;
-    if (myShares <= 0) return null;
+    if (myShares <= 0) return { type: "merger_keep", defunctChainId: defunct.chainId };
     const survivorId = ms.survivorChainId!;
     const canTrade = Math.floor(myShares / 2) <= ms.survivingSharesAvailable && myShares >= 2;
     if (canTrade && (currentPlayer.shares[survivorId] ?? 0) < 10) {

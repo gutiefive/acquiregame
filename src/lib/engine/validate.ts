@@ -13,6 +13,11 @@ function getAdjacentChains(state: GameState, tileId: string): ChainId[] {
   return [...chains];
 }
 
+function isAdjacentToFounded(state: GameState, tileId: string): boolean {
+  const adjacent = getAdjacentTiles(tileId);
+  return adjacent.some((cell) => state.board[cell] === "founded");
+}
+
 function wouldMergeTwoSafeChains(state: GameState, adjacentChainIds: ChainId[]): boolean {
   const safeCount = adjacentChainIds.filter((id) => {
     const chain = state.chains.find((c) => c.id === id);
@@ -40,6 +45,20 @@ function getAvailableChainsForFounding(state: GameState): ChainId[] {
   );
 }
 
+export function hasValidPlacement(state: GameState, playerId: string): boolean {
+  const currentPlayer = getCurrentPlayer(state);
+  if (!currentPlayer || currentPlayer.userId !== playerId || state.phase !== "place_tile") return false;
+  const availableToFound = getAvailableChainsForFounding(state);
+  for (const tileId of currentPlayer.hand) {
+    if (state.board[tileId]) continue;
+    const adjacent = getAdjacentChains(state, tileId);
+    if (adjacent.length >= 2 && wouldMergeTwoSafeChains(state, adjacent)) continue;
+    if (adjacent.length === 0 && availableToFound.length === 0) continue;
+    return true;
+  }
+  return false;
+}
+
 export function validateAction(
   state: GameState,
   action: GameAction,
@@ -52,7 +71,15 @@ export function validateAction(
 
   switch (action.type) {
     case "place_tile": {
-      if (state.phase !== "place_tile") {
+      const canPlaceDuringFoundChain =
+        state.phase === "found_chain" &&
+        state.pendingFoundTileId &&
+        currentPlayer.hand.includes(action.tileId) &&
+        !state.board[action.tileId] &&
+        isAdjacentToFounded(state, action.tileId) &&
+        getAdjacentChains(state, action.tileId).length === 0;
+
+      if (state.phase !== "place_tile" && !canPlaceDuringFoundChain) {
         return { ok: false, error: "Cannot place tile in current phase" };
       }
       if (!isValidTileId(action.tileId)) {
@@ -65,6 +92,13 @@ export function validateAction(
         return { ok: false, error: "Cell already occupied" };
       }
       const adjacentChains = getAdjacentChains(state, action.tileId);
+      const availableToFound = getAvailableChainsForFounding(state);
+      if (adjacentChains.length === 0 && availableToFound.length === 0) {
+        return {
+          ok: false,
+          error: "All chains are on the board — place your tile next to an existing chain",
+        };
+      }
       if (adjacentChains.length >= 2 && wouldMergeTwoSafeChains(state, adjacentChains)) {
         return { ok: false, error: "Cannot merge two safe corporations - pick a different tile" };
       }
@@ -117,6 +151,22 @@ export function validateAction(
     case "skip_buy": {
       if (state.phase !== "buy_stock") {
         return { ok: false, error: "Cannot skip in current phase" };
+      }
+      return { ok: true };
+    }
+
+    case "discard_tile": {
+      if (state.phase !== "place_tile") {
+        return { ok: false, error: "Can only discard during placement phase" };
+      }
+      if (hasValidPlacement(state, playerId)) {
+        return { ok: false, error: "You have a valid placement — place a tile instead" };
+      }
+      if (!currentPlayer.hand.includes(action.tileId)) {
+        return { ok: false, error: "Tile not in hand" };
+      }
+      if (state.board[action.tileId]) {
+        return { ok: false, error: "Cannot discard a tile that is on the board" };
       }
       return { ok: true };
     }
@@ -228,10 +278,6 @@ export function validateAction(
       const resolvingPlayer = state.players[ms.resolvingPlayerIndex];
       if (!resolvingPlayer || resolvingPlayer.userId !== playerId) {
         return { ok: false, error: "Not your turn to resolve shares" };
-      }
-      const myShares = resolvingPlayer.shares[action.defunctChainId] ?? 0;
-      if (myShares <= 0) {
-        return { ok: false, error: "No shares to keep" };
       }
       return { ok: true };
     }

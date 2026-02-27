@@ -20,6 +20,28 @@ function getAdjacentChains(state: GameState, tileId: string): ChainId[] {
   return [...chains];
 }
 
+function isAdjacentToFounded(state: GameState, tileId: string): boolean {
+  const adjacent = getAdjacentTiles(tileId);
+  return adjacent.some((cell) => state.board[cell] === "founded");
+}
+
+function getConnectedFoundedTiles(state: GameState, startTileId: string): string[] {
+  const result: string[] = [];
+  const visited = new Set<string>();
+  const queue = [startTileId];
+  while (queue.length > 0) {
+    const tileId = queue.shift()!;
+    if (visited.has(tileId)) continue;
+    if (state.board[tileId] !== "founded") continue;
+    visited.add(tileId);
+    result.push(tileId);
+    for (const adj of getAdjacentTiles(tileId)) {
+      if (state.board[adj] === "founded" && !visited.has(adj)) queue.push(adj);
+    }
+  }
+  return result;
+}
+
 function buildDefunctChains(state: GameState, mergedIds: ChainId[], survivorId: ChainId): DefunctChainInfo[] {
   return mergedIds
     .filter((id) => id !== survivorId)
@@ -185,11 +207,16 @@ export function applyAction(
     case "place_tile": {
       const { tileId } = action;
       const adjacentChains = getAdjacentChains(nextState, tileId);
+      const inFoundChainPhase = nextState.phase === "found_chain";
+      const adjacentToFounded = isAdjacentToFounded(nextState, tileId);
 
       const handIdx = currentPlayer.hand.indexOf(tileId);
       currentPlayer.hand.splice(handIdx, 1);
 
-      if (adjacentChains.length === 0) {
+      if (inFoundChainPhase && adjacentToFounded && adjacentChains.length === 0) {
+        nextState.board[tileId] = "founded";
+        events.push({ type: "tile_placed", payload: { tileId, outcome: "add_to_founding" } });
+      } else if (adjacentChains.length === 0) {
         nextState.board[tileId] = "founded";
         nextState.phase = "found_chain";
         nextState.pendingFoundTileId = tileId;
@@ -199,6 +226,13 @@ export function applyAction(
         nextState.board[tileId] = chainId;
         nextState.pendingFoundTileId = undefined;
         const chain = nextState.chains.find((c) => c.id === chainId)!;
+        if (!chain.foundingTileId) {
+          const tilesInChain = Object.entries(nextState.board)
+            .filter(([, cid]) => cid === chainId)
+            .map(([cell]) => cell)
+            .sort();
+          if (tilesInChain.length > 0) chain.foundingTileId = tilesInChain[0];
+        }
         chain.size += 1;
         chain.stockPrice = getStockPrice(chain.size);
         chain.isSafe = isSafeChain(chain.size);
@@ -267,11 +301,14 @@ export function applyAction(
       if (!tileId) {
         return { state, events: [{ type: "error", payload: "No pending placement" }] };
       }
-      delete nextState.board[tileId];
-      currentPlayer.hand.push(tileId);
+      const allFounded = getConnectedFoundedTiles(nextState, tileId);
+      for (const t of allFounded) {
+        delete nextState.board[t];
+        currentPlayer.hand.push(t);
+      }
       nextState.pendingFoundTileId = undefined;
       nextState.phase = "place_tile";
-      events.push({ type: "placement_cancelled", payload: { tileId } });
+      events.push({ type: "placement_cancelled", payload: { tileIds: allFounded } });
       break;
     }
 
@@ -281,22 +318,28 @@ export function applyAction(
         return { state, events: [{ type: "error", payload: "No pending found" }] };
       }
 
+      const allFounded = getConnectedFoundedTiles(nextState, tileId);
+      const chainSize = allFounded.length;
+
       const info = CHAIN_INFO[action.chainId];
       const newChain: Chain = {
         id: action.chainId,
         name: info.name,
         color: info.color,
-        size: 1,
-        stockPrice: getStockPrice(1),
+        size: chainSize,
+        stockPrice: getStockPrice(chainSize),
         availableShares: 25,
-        isSafe: false,
+        isSafe: isSafeChain(chainSize),
+        foundingTileId: tileId,
       };
 
-      nextState.board[tileId] = action.chainId;
+      for (const t of allFounded) {
+        nextState.board[t] = action.chainId;
+      }
       nextState.chains.push(newChain);
       nextState.phase = "buy_stock";
       nextState.pendingFoundTileId = undefined;
-      events.push({ type: "chain_founded", payload: { tileId, chainId: action.chainId } });
+      events.push({ type: "chain_founded", payload: { tileIds: allFounded, chainId: action.chainId } });
       break;
     }
 
@@ -325,6 +368,23 @@ export function applyAction(
         return { state, events: [{ type: "error", payload: "Cannot skip" }] };
       }
       nextState.phase = "draw_tile";
+      break;
+    }
+
+    case "discard_tile": {
+      if (nextState.phase !== "place_tile") {
+        return { state, events: [{ type: "error", payload: "Cannot discard in current phase" }] };
+      }
+      const { tileId } = action;
+      const discardIdx = currentPlayer.hand.indexOf(tileId);
+      if (discardIdx === -1) {
+        return { state, events: [{ type: "error", payload: "Tile not in hand" }] };
+      }
+      currentPlayer.hand.splice(discardIdx, 1);
+      const { drawn, remaining } = drawTiles(nextState.tileBag, 1);
+      nextState.tileBag = remaining;
+      if (drawn.length > 0) currentPlayer.hand.push(drawn[0]!);
+      events.push({ type: "tile_discarded", payload: { tileId, drawn: drawn[0] } });
       break;
     }
 

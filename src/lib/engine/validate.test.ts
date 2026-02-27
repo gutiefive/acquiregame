@@ -59,6 +59,23 @@ describe("validateAction", () => {
     if (!result.ok) expect(result.error).toContain("End conditions");
   });
 
+  it("rejects place_tile when all chains founded and tile would found new chain", () => {
+    const state = stateWithHand(0, "12I");
+    state.players[0].hand = ["12I", "2A", "3A", "4A", "5A", "6A"];
+    state.chains = [
+      { id: "worldwide", name: "Worldwide", color: "#D4AF37", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "american", name: "American", color: "#E07850", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "festival", name: "Festival", color: "#228B22", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "imperial", name: "Imperial", color: "#8B4513", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "continental", name: "Continental", color: "#4169E1", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "tower", name: "Tower", color: "#DC143C", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+      { id: "luxor", name: "Luxor", color: "#FFD700", size: 1, stockPrice: 100, availableShares: 25, isSafe: false },
+    ];
+    const result = validateAction(state, { type: "place_tile", tileId: "12I" }, "p1");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain("All chains");
+  });
+
   it("rejects place_tile when merging two safe chains", () => {
     const state = stateWithHand(0, "3A");
     state.board["1A"] = "worldwide";

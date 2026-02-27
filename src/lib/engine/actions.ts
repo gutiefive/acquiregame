@@ -10,9 +10,14 @@ const chainIdSchema = z.enum([
   "luxor",
 ]);
 
+const tileIdSchema = z
+  .string({ required_error: "tileId is required" })
+  .trim()
+  .regex(/^\d{1,2}[A-I]$/, "Tile ID must match format like 1A, 7G, 12I");
+
 export const placeTileSchema = z.object({
   type: z.literal("place_tile"),
-  tileId: z.string().regex(/^\d{1,2}[A-I]$/),
+  tileId: tileIdSchema,
 });
 
 export const foundChainSchema = z.object({
@@ -56,12 +61,18 @@ export const skipBuySchema = z.object({
   type: z.literal("skip_buy"),
 });
 
+export const discardTileSchema = z.object({
+  type: z.literal("discard_tile"),
+  tileId: z.string().min(1, "tileId is required"),
+});
+
 export const declareEndGameSchema = z.object({
   type: z.literal("declare_end_game"),
 });
 
 export const actionSchema = z.union([
   placeTileSchema,
+  discardTileSchema,
   foundChainSchema,
   cancelFoundSchema,
   buyStockSchema,
@@ -82,5 +93,6 @@ export type MergerSellAction = z.infer<typeof mergerSellSchema>;
 export type MergerKeepAction = z.infer<typeof mergerKeepSchema>;
 export type MergerSurvivorAction = z.infer<typeof mergerSurvivorSchema>;
 export type SkipBuyAction = z.infer<typeof skipBuySchema>;
+export type DiscardTileAction = z.infer<typeof discardTileSchema>;
 export type DeclareEndGameAction = z.infer<typeof declareEndGameSchema>;
 export type GameAction = z.infer<typeof actionSchema>;

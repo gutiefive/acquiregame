@@ -8,12 +8,20 @@ import { applyAction } from "./engine/reducer";
 import { isAIPlayer, getValidatedAIAction } from "./ai";
 
 const AI_DELAY_MS = 500;
+const AI_RETRY_DELAY_MS = 1000;
 
-async function runAITurn(io: SocketServer, roomId: string): Promise<void> {
-  await new Promise((r) => setTimeout(r, AI_DELAY_MS));
+async function runAITurn(io: SocketServer, roomId: string, retryCount = 0): Promise<void> {
   const game = await prisma.game.findUnique({ where: { roomId } });
-  if (!game) return;
-  const state = JSON.parse(game.stateJson) as GameState;
+  const preState = game ? (JSON.parse(game.stateJson) as GameState) : null;
+  const isQuickPhase =
+    preState?.phase === "found_chain" ||
+    preState?.phase === "buy_stock" ||
+    preState?.phase === "place_tile";
+  const delay = isQuickPhase ? 0 : retryCount > 0 ? AI_RETRY_DELAY_MS : AI_DELAY_MS;
+  await new Promise((r) => setTimeout(r, delay));
+  const gameAfter = await prisma.game.findUnique({ where: { roomId } });
+  if (!gameAfter) return;
+  const state = JSON.parse(gameAfter.stateJson) as GameState;
   if (state.phase === "finished") return;
   const actingPlayer =
     state.phase === "merger" && state.mergerState
@@ -22,7 +30,12 @@ async function runAITurn(io: SocketServer, roomId: string): Promise<void> {
   if (!actingPlayer || !isAIPlayer(actingPlayer.userId)) return;
 
   const action = getValidatedAIAction(state, actingPlayer.userId);
-  if (!action) return;
+  if (!action) {
+    if (retryCount < 5) {
+      setImmediate(() => runAITurn(io, roomId, retryCount + 1));
+    }
+    return;
+  }
 
   const { state: nextState, events } = applyAction(state, action, actingPlayer.userId);
   if (events.some((e) => e.type === "error")) return;
@@ -95,13 +108,40 @@ export function setupSocketHandlers(io: SocketServer) {
         return;
       }
 
-      const parseResult = actionSchema.safeParse(payload);
+      let raw: unknown = payload;
+      if (typeof payload === "string") {
+        try {
+          raw = JSON.parse(payload) as unknown;
+        } catch {
+          raw = payload;
+        }
+      } else if (Array.isArray(payload)) {
+        raw = payload[0];
+      }
+      const p = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+      const actionType = typeof p?.type === "string" ? p.type.trim().toLowerCase() : "";
+
+      let parseResult: { success: true; data: unknown } | { success: false; error: { issues?: Array<{ path: (string | number)[]; message: string }> } };
+      if (actionType === "discard_tile") {
+        const tileId = typeof p?.tileId === "string" ? p.tileId.trim() : p?.tileId != null ? String(p.tileId).trim() : "";
+        if (tileId.length > 0) {
+          parseResult = { success: true, data: { type: "discard_tile" as const, tileId } };
+        } else {
+          parseResult = { success: false, error: { issues: [{ path: ["tileId"], message: "tileId is required" }] } };
+        }
+      } else {
+        parseResult = actionSchema.safeParse(raw ?? payload) as typeof parseResult;
+      }
+
       if (!parseResult.success) {
-        const errMsg =
-          parseResult.error.issues?.[0]?.message ??
-          parseResult.error.message ??
-          "Invalid action";
-        socket.emit("action:rejected", { error: errMsg });
+        const err = parseResult.error as { issues?: Array<{ path: (string | number)[]; message: string }> };
+        const firstIssue = err?.issues?.[0];
+        const errMsg = firstIssue?.message ?? "Invalid action format";
+        const fullError =
+          err?.issues?.length > 0
+            ? "Action rejected: " + err.issues.map((i) => `${i.path.join(".") || "root"}: ${i.message}`).join("; ")
+            : "Action rejected: " + errMsg;
+        socket.emit("action:rejected", { error: fullError });
         return;
       }
 

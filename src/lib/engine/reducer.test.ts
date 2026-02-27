@@ -29,6 +29,34 @@ describe("reducer - Phase 3", () => {
     expect(afterFound.chains[0].availableShares).toBe(25);
   });
 
+  it("allows adding tiles to founding before choosing chain", () => {
+    const state = createInitialState(["p1", "p2"], () => 0.5) as GameState;
+    state.players[0].hand = ["1A", "2A", "3A"];
+    state.board["1A"] = "founded";
+    state.phase = "found_chain";
+    state.pendingFoundTileId = "1A";
+
+    const { state: afterAdd } = applyAction(
+      state,
+      { type: "place_tile", tileId: "2A" },
+      "p1"
+    );
+    expect(afterAdd.phase).toBe("found_chain");
+    expect(afterAdd.board["1A"]).toBe("founded");
+    expect(afterAdd.board["2A"]).toBe("founded");
+    expect(afterAdd.players[0].hand).not.toContain("2A");
+
+    const { state: afterFound } = applyAction(
+      afterAdd,
+      { type: "found_chain", chainId: "worldwide" },
+      "p1"
+    );
+    expect(afterFound.board["1A"]).toBe("worldwide");
+    expect(afterFound.board["2A"]).toBe("worldwide");
+    expect(afterFound.chains[0].size).toBe(2);
+    expect(afterFound.chains[0].stockPrice).toBe(200);
+  });
+
   it("grows a chain and updates price", () => {
     const state = createInitialState(["p1", "p2"], () => 0.5) as GameState;
     state.players[0].hand = ["1A", "2A"];

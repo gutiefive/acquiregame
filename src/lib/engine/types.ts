@@ -22,6 +22,7 @@ export type Chain = {
   stockPrice: number;
   availableShares: number;
   isSafe: boolean;
+  foundingTileId?: TileId;
 };
 
 export type PlayerState = {
