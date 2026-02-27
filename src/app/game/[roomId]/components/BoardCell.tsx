@@ -27,7 +27,7 @@ export function BoardCell({ tileId, cellValue, isPlaceTarget, isHQ, isPendingFou
         relative flex aspect-square min-w-0 items-center justify-center rounded-lg p-0.5
         shadow-[inset_0_1px_2px_rgba(255,255,255,0.3)]
         ${isEmpty ? "bg-stone-300/90 hover:bg-stone-400/90" : "bg-stone-400/50"}
-        ${isPlaceTarget ? "ring-2 ring-amber-500 ring-offset-1 bg-amber-200/90 shadow-inner" : ""}
+        ${isPlaceTarget ? "ring-2 ring-amber-500 ring-offset-1 bg-amber-200/90 shadow-inner animate-[tile-place-flash_0.5s_ease-out]" : ""}
         transition-all duration-150
         ${Component === "button" ? "focus:outline-none focus:ring-2 focus:ring-amber-400 cursor-pointer" : ""}
       `}

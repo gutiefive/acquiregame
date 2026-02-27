@@ -24,3 +24,12 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@keyframes tile-place-flash {
+  0% {
+    box-shadow: 0 0 0 3px rgba(217, 119, 6, 0.9);
+  }
+  100% {
+    box-shadow: none;
+  }
+}

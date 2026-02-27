@@ -34,6 +34,18 @@ function getCurrentPlayer(state: GameState): PlayerState | undefined {
   return state.players[state.currentPlayerIndex];
 }
 
+/** During merger, the acting player is mergemaker (survivor choice) or resolving player (share resolution). */
+function getActingPlayer(state: GameState): PlayerState | undefined {
+  if (state.phase === "merger" && state.mergerState) {
+    const ms = state.mergerState;
+    if (ms.survivorChainId === null) {
+      return state.players[ms.mergemakerIndex];
+    }
+    return state.players[ms.resolvingPlayerIndex];
+  }
+  return state.players[state.currentPlayerIndex];
+}
+
 function getChainsOnBoard(state: GameState): string[] {
   return state.chains.map((c) => c.id);
 }
@@ -64,10 +76,12 @@ export function validateAction(
   action: GameAction,
   playerId: string
 ): ValidationResult {
-  const currentPlayer = getCurrentPlayer(state);
-  if (!currentPlayer || currentPlayer.userId !== playerId) {
+  const actingPlayer = getActingPlayer(state);
+  if (!actingPlayer || actingPlayer.userId !== playerId) {
     return { ok: false, error: "Not your turn" };
   }
+
+  const currentPlayer = getCurrentPlayer(state);
 
   switch (action.type) {
     case "place_tile": {

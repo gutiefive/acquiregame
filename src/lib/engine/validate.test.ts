@@ -76,6 +76,28 @@ describe("validateAction", () => {
     if (!result.ok) expect(result.error).toContain("All chains");
   });
 
+  it("accepts merger_sell when resolving player (not currentPlayerIndex) acts", () => {
+    const state = createInitialState(["p1", "p2", "p3"], () => 0.5) as GameState;
+    state.phase = "merger";
+    state.currentPlayerIndex = 0;
+    state.mergerState = {
+      mergemakerIndex: 0,
+      mergedChainIds: ["tower", "continental"],
+      survivorChainId: "tower",
+      defunctChains: [{ chainId: "continental", size: 2, stockPrice: 200 }],
+      currentDefunctIndex: 0,
+      resolvingPlayerIndex: 2,
+      survivingSharesAvailable: 0,
+    };
+    state.players[2].shares["continental"] = 3;
+    state.chains = [
+      { id: "tower", name: "Tower", color: "#DC143C", size: 5, stockPrice: 500, availableShares: 20, isSafe: false },
+      { id: "continental", name: "Continental", color: "#4169E1", size: 2, stockPrice: 200, availableShares: 0, isSafe: false },
+    ];
+    const result = validateAction(state, { type: "merger_sell", defunctChainId: "continental", count: 3 }, "p3");
+    expect(result.ok).toBe(true);
+  });
+
   it("rejects place_tile when merging two safe chains", () => {
     const state = stateWithHand(0, "3A");
     state.board["1A"] = "worldwide";

@@ -16,7 +16,8 @@ async function runAITurn(io: SocketServer, roomId: string, retryCount = 0): Prom
   const isQuickPhase =
     preState?.phase === "found_chain" ||
     preState?.phase === "buy_stock" ||
-    preState?.phase === "place_tile";
+    preState?.phase === "place_tile" ||
+    preState?.phase === "merger";
   const delay = isQuickPhase ? 0 : retryCount > 0 ? AI_RETRY_DELAY_MS : AI_DELAY_MS;
   await new Promise((r) => setTimeout(r, delay));
   const gameAfter = await prisma.game.findUnique({ where: { roomId } });
@@ -25,7 +26,11 @@ async function runAITurn(io: SocketServer, roomId: string, retryCount = 0): Prom
   if (state.phase === "finished") return;
   const actingPlayer =
     state.phase === "merger" && state.mergerState
-      ? state.players[state.mergerState.resolvingPlayerIndex]
+      ? state.players[
+          state.mergerState.survivorChainId === null
+            ? state.mergerState.mergemakerIndex
+            : state.mergerState.resolvingPlayerIndex
+        ]
       : state.players[state.currentPlayerIndex];
   if (!actingPlayer || !isAIPlayer(actingPlayer.userId)) return;
 

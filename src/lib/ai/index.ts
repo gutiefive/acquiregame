@@ -121,7 +121,10 @@ export function getAIAction(state: GameState, playerId: string): GameAction | nu
     const myShares = currentPlayer.shares[defunct.chainId] ?? 0;
     if (myShares <= 0) return { type: "merger_keep", defunctChainId: defunct.chainId };
     const survivorId = ms.survivorChainId!;
-    const canTrade = Math.floor(myShares / 2) <= ms.survivingSharesAvailable && myShares >= 2;
+    const canTrade =
+      ms.survivingSharesAvailable > 0 &&
+      Math.floor(myShares / 2) <= ms.survivingSharesAvailable &&
+      myShares >= 2;
     if (canTrade && (currentPlayer.shares[survivorId] ?? 0) < 10) {
       const tradeCount = Math.floor(myShares / 2) * 2;
       return { type: "merger_trade", defunctChainId: defunct.chainId, count: Math.min(tradeCount, 6) };

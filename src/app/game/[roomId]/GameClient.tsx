@@ -292,7 +292,15 @@ export function GameClient({
 
   const displayState = gameState ?? PREVIEW_STATE;
   const isPreview = !gameState;
-  const currentPlayer = displayState.players[displayState.currentPlayerIndex];
+  const actingPlayer =
+    !isPreview && displayState.phase === "merger" && displayState.mergerState
+      ? displayState.players[
+          displayState.mergerState.survivorChainId === null
+            ? displayState.mergerState.mergemakerIndex
+            : displayState.mergerState.resolvingPlayerIndex
+        ]
+      : displayState.players[displayState.currentPlayerIndex];
+  const currentPlayer = actingPlayer;
   const isMyTurn = !isPreview && currentPlayer?.userId === currentUserId;
   const myPlayer = isPreview
     ? displayState.players[0]
@@ -395,7 +403,7 @@ export function GameClient({
           <span className="text-sm text-stone-500">
             {isPreview ? "Preview" : `Phase: ${displayState.phase}`}
           </span>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {players.map((p) => (
               <div
                 key={p.id}
