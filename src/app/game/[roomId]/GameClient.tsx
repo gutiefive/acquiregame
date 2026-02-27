@@ -4,6 +4,8 @@ import { useEffect, useState, useCallback } from "react";
 import { createSocket } from "@/lib/socket-client";
 import type { GameState, Chain, MergerState, PlayerFinalScore } from "@/lib/engine/types";
 import { CHAIN_INFO } from "@/lib/engine/types";
+import { BoardCell } from "./components/BoardCell";
+import { TilePiece } from "./components/TilePiece";
 
 type Player = {
   id: string;
@@ -386,40 +388,51 @@ export function GameClient({
       )}
 
       <main className="flex flex-1 flex-col p-6">
-        <div className="mb-4 flex gap-4">
-          <div className="flex-1 rounded-lg bg-white p-4 shadow">
-            <div className="grid gap-0.5" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }}>
-              {ROWS.map((row) =>
-                Array.from({ length: COLS }, (_, i) => i + 1).map((col) => {
-                  const tileId = `${col}${row}`;
-                  const cell = displayState.board[tileId];
-                  const isEmpty = !cell;
-                  const hasTile = myPlayer?.hand.includes(tileId);
-                  const canPlace = !isPreview && isMyTurn && displayState.phase === "place_tile" && isEmpty && hasTile && selectedTile === tileId;
-                  const canSelect = hasTile && isEmpty && selectedTile !== tileId;
+        <div className="mb-4 flex gap-6">
+          <div className="flex-1">
+            <div
+              className="rounded-2xl border-4 border-amber-900/40 bg-amber-100/80 p-4 shadow-xl"
+              style={{
+                backgroundImage: "linear-gradient(135deg, rgba(180,140,80,0.15) 0%, transparent 50%), linear-gradient(225deg, rgba(139,90,43,0.1) 0%, transparent 50%)",
+              }}
+            >
+              <div className="flex">
+                <div className="w-6 shrink-0" />
+                <div className="mb-1 flex flex-1 gap-1">
+                  {Array.from({ length: COLS }, (_, i) => (
+                    <div key={i} className="flex flex-1 items-center justify-center text-xs font-bold text-amber-900/60">
+                      {i + 1}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1">
+                {ROWS.map((row) => (
+                  <div key={row} className="flex items-center gap-1">
+                    <span className="w-6 shrink-0 text-center text-xs font-bold text-amber-900/60">{row}</span>
+                    <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: `repeat(${COLS}, minmax(0, 1fr))` }}>
+                      {Array.from({ length: COLS }, (_, i) => i + 1).map((col) => {
+                        const tileId = `${col}${row}`;
+                        const cell = displayState.board[tileId];
+                        const isEmpty = !cell;
+                        const hasTile = myPlayer?.hand.includes(tileId);
+                        const canPlace = !isPreview && isMyTurn && displayState.phase === "place_tile" && isEmpty && hasTile && selectedTile === tileId;
+                        const isPlaceTarget = hasTile && selectedTile === tileId && isEmpty;
 
-                  return (
-                    <button
-                      key={tileId}
-                      type="button"
-                      onClick={() => {
-                        if (canPlace) handleCellClick(tileId);
-                        else if (canSelect) setSelectedTile(tileId);
-                      }}
-                      className={`flex h-8 w-8 items-center justify-center rounded text-xs font-medium transition ${
-                        cell
-                          ? "bg-stone-300 text-stone-700"
-                          : canPlace || (hasTile && selectedTile === tileId)
-                            ? "bg-amber-200 hover:bg-amber-300"
-                            : "bg-stone-100 text-stone-400 hover:bg-stone-200"
-                      }`}
-                      title={tileId}
-                    >
-                      {cell === "founded" ? "?" : cell ? cell.slice(0, 1) : tileId}
-                    </button>
-                  );
-                })
-              )}
+                        return (
+                          <BoardCell
+                            key={tileId}
+                            tileId={tileId}
+                            cellValue={cell}
+                            isPlaceTarget={isPlaceTarget}
+                            onClick={canPlace ? () => handleCellClick(tileId) : undefined}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -442,11 +455,20 @@ export function GameClient({
               {activeTab === "chains" && (
                 <div className="space-y-2">
                   {displayState.chains.map((c) => (
-                    <div key={c.id} className="rounded border border-stone-200 p-2">
+                    <div
+                      key={c.id}
+                      className="rounded-lg border-2 p-2.5 shadow-sm"
+                      style={{ borderColor: `${c.color}80`, backgroundColor: `${c.color}15` }}
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <div className="h-3 w-3 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
-                          <span className="font-medium">{c.name}</span>
+                          <div
+                            className="h-5 w-5 rounded-md shrink-0 shadow"
+                            style={{ backgroundColor: c.color }}
+                          />
+                          <span className="font-semibold" style={{ color: c.color }}>
+                            {c.name}
+                          </span>
                         </div>
                         {c.isSafe && (
                           <span className="rounded bg-green-100 px-1.5 py-0.5 text-xs font-medium text-green-700">
@@ -454,7 +476,7 @@ export function GameClient({
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-xs text-stone-500">
+                      <p className="mt-1 text-xs text-stone-600">
                         Size: {c.size} · ${c.stockPrice}/share · {c.availableShares} left
                       </p>
                     </div>
@@ -601,27 +623,24 @@ export function GameClient({
           </aside>
         </div>
 
-        <div className="rounded-lg bg-white p-4 shadow">
-          <h3 className="mb-2 text-sm font-medium text-stone-700">Your hand</h3>
-          <div className="flex flex-wrap gap-2">
+        <div className="rounded-xl border-2 border-amber-800/30 bg-gradient-to-b from-amber-50 to-amber-100/50 p-5 shadow-lg">
+          <h3 className="mb-3 text-sm font-semibold text-amber-900/80">Your tiles</h3>
+          <div className="flex flex-wrap justify-center gap-3">
             {myPlayer?.hand.map((tileId) => (
-              <button
+              <TilePiece
                 key={tileId}
-                type="button"
-                onClick={() => setSelectedTile(selectedTile === tileId ? null : tileId)}
+                tileId={tileId}
+                size="md"
+                selected={selectedTile === tileId}
                 disabled={isPreview || !isMyTurn || displayState.phase !== "place_tile"}
-                className={`rounded border px-3 py-1 text-sm font-medium ${
-                  selectedTile === tileId
-                    ? "border-amber-600 bg-amber-100 text-amber-800"
-                    : "border-stone-300 hover:border-stone-400"
-                } disabled:opacity-50`}
-              >
-                {tileId}
-              </button>
+                onClick={() => setSelectedTile(selectedTile === tileId ? null : tileId)}
+              />
             ))}
           </div>
           {selectedTile && displayState.phase === "place_tile" && !isPreview && (
-            <p className="mt-2 text-xs text-stone-500">Selected {selectedTile}. Click the matching cell on the board to place.</p>
+            <p className="mt-3 text-center text-sm text-amber-900/70">
+              Selected <span className="font-bold">{selectedTile}</span> — click the matching cell on the board to place
+            </p>
           )}
         </div>
       </main>
