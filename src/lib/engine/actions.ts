@@ -20,6 +20,10 @@ export const foundChainSchema = z.object({
   chainId: chainIdSchema,
 });
 
+export const cancelFoundSchema = z.object({
+  type: z.literal("cancel_found"),
+});
+
 export const buyStockSchema = z.object({
   type: z.literal("buy_stock"),
   chainId: chainIdSchema,
@@ -59,6 +63,7 @@ export const declareEndGameSchema = z.object({
 export const actionSchema = z.union([
   placeTileSchema,
   foundChainSchema,
+  cancelFoundSchema,
   buyStockSchema,
   mergerTradeSchema,
   mergerSellSchema,
@@ -70,6 +75,7 @@ export const actionSchema = z.union([
 
 export type PlaceTileAction = z.infer<typeof placeTileSchema>;
 export type FoundChainAction = z.infer<typeof foundChainSchema>;
+export type CancelFoundAction = z.infer<typeof cancelFoundSchema>;
 export type BuyStockAction = z.infer<typeof buyStockSchema>;
 export type MergerTradeAction = z.infer<typeof mergerTradeSchema>;
 export type MergerSellAction = z.infer<typeof mergerSellSchema>;

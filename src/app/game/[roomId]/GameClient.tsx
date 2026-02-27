@@ -223,6 +223,13 @@ export function GameClient({
     s.on("game:state", (state: GameState) => {
       setGameState(state);
       if (state.phase === "finished") setActiveTab("scores");
+      const actingPlayer =
+        state.phase === "merger" && state.mergerState
+          ? state.players[state.mergerState.resolvingPlayerIndex]
+          : state.players[state.currentPlayerIndex];
+      if (actingPlayer?.userId.startsWith("ai-bot-")) {
+        s.emit("ai:request_turn");
+      }
     });
 
     s.on("game:events", (evs: unknown) => {
@@ -265,6 +272,11 @@ export function GameClient({
   const handleFoundChain = (chainId: string) => {
     if (isPreview || !gameState || !isMyTurn || gameState.phase !== "found_chain") return;
     sendAction({ type: "found_chain", chainId });
+  };
+
+  const handleCancelFound = () => {
+    if (isPreview || !gameState || !isMyTurn || gameState.phase !== "found_chain") return;
+    sendAction({ type: "cancel_found" });
   };
 
   const handleBuyStock = (chainId: string, count: number) => {
@@ -491,6 +503,13 @@ export function GameClient({
                           </button>
                         ))}
                       </div>
+                      <button
+                        type="button"
+                        onClick={handleCancelFound}
+                        className="mt-2 text-sm text-stone-500 underline hover:text-stone-700"
+                      >
+                        Cancel — choose a different tile
+                      </button>
                     </div>
                   )}
                   {displayState.phase === "buy_stock" && isMyTurn && !isPreview && (

@@ -262,6 +262,19 @@ export function applyAction(
       break;
     }
 
+    case "cancel_found": {
+      const tileId = nextState.pendingFoundTileId;
+      if (!tileId) {
+        return { state, events: [{ type: "error", payload: "No pending placement" }] };
+      }
+      delete nextState.board[tileId];
+      currentPlayer.hand.push(tileId);
+      nextState.pendingFoundTileId = undefined;
+      nextState.phase = "place_tile";
+      events.push({ type: "placement_cancelled", payload: { tileId } });
+      break;
+    }
+
     case "found_chain": {
       const tileId = nextState.pendingFoundTileId;
       if (!tileId) {

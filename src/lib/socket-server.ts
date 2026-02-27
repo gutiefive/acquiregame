@@ -5,6 +5,50 @@ import type { GameState } from "./engine/types";
 import { actionSchema } from "./engine/actions";
 import { validateAction } from "./engine/validate";
 import { applyAction } from "./engine/reducer";
+import { isAIPlayer, getValidatedAIAction } from "./ai";
+
+const AI_DELAY_MS = 500;
+
+async function runAITurn(io: SocketServer, roomId: string): Promise<void> {
+  await new Promise((r) => setTimeout(r, AI_DELAY_MS));
+  const game = await prisma.game.findUnique({ where: { roomId } });
+  if (!game) return;
+  const state = JSON.parse(game.stateJson) as GameState;
+  if (state.phase === "finished") return;
+  const actingPlayer =
+    state.phase === "merger" && state.mergerState
+      ? state.players[state.mergerState.resolvingPlayerIndex]
+      : state.players[state.currentPlayerIndex];
+  if (!actingPlayer || !isAIPlayer(actingPlayer.userId)) return;
+
+  const action = getValidatedAIAction(state, actingPlayer.userId);
+  if (!action) return;
+
+  const { state: nextState, events } = applyAction(state, action, actingPlayer.userId);
+  if (events.some((e) => e.type === "error")) return;
+
+  await prisma.game.update({
+    where: { roomId },
+    data: { stateJson: JSON.stringify(nextState) },
+  });
+
+  let seq = 0;
+  const lastEvent = await prisma.gameEvent.findFirst({
+    where: { roomId },
+    orderBy: { seq: "desc" },
+  });
+  if (lastEvent) seq = lastEvent.seq;
+  for (const ev of events) {
+    seq++;
+    await prisma.gameEvent.create({
+      data: { roomId, seq, type: ev.type, payloadJson: JSON.stringify(ev.payload ?? {}) },
+    });
+  }
+
+  io.to(roomId).emit("game:state", nextState);
+  if (events.length) io.to(roomId).emit("game:events", events);
+  setImmediate(() => runAITurn(io, roomId));
+}
 
 export function setupSocketHandlers(io: SocketServer) {
   io.on("connection", (socket) => {
@@ -114,6 +158,7 @@ export function setupSocketHandlers(io: SocketServer) {
       }
 
       await broadcastGameState(nextState, events);
+      setImmediate(() => runAITurn(io, roomId));
     });
 
     socket.on("game:request_state", async () => {
@@ -126,7 +171,14 @@ export function setupSocketHandlers(io: SocketServer) {
       if (game) {
         const state = JSON.parse(game.stateJson) as GameState;
         socket.emit("game:state", state);
+        setImmediate(() => runAITurn(io, roomId));
       }
+    });
+
+    socket.on("ai:request_turn", async () => {
+      const room = await getRoom(roomId);
+      if (room?.status !== "playing") return;
+      setImmediate(() => runAITurn(io, roomId));
     });
   });
 }

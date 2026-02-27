@@ -71,6 +71,19 @@ export function LobbyClient({
     router.push(`/game/${room.id}`);
   };
 
+  const addAI = async () => {
+    const res = await fetch(`/api/rooms/${room.id}/add-ai`, { method: "POST" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert(data.error ?? "Failed to add AI");
+      return;
+    }
+    const updated = await res.json();
+    setRoom(updated);
+  };
+
+  const aiCount = room.players.filter((p) => p.userId.startsWith("ai-bot-")).length;
+
   return (
     <div className="flex min-h-screen flex-col bg-stone-100 p-8">
       <div className="mx-auto w-full max-w-2xl">
@@ -139,6 +152,15 @@ export function LobbyClient({
             ))}
           </ul>
         </div>
+
+        {isHost && room.players.length < 6 && (
+          <button
+            onClick={addAI}
+            className="mb-4 w-full rounded-lg border border-stone-300 py-2 font-medium text-stone-600 hover:bg-stone-50"
+          >
+            + Add AI Opponent {aiCount > 0 && `(${aiCount})`}
+          </button>
+        )}
 
         {canStart && (
           <button

@@ -82,6 +82,16 @@ export function validateAction(
       return { ok: true };
     }
 
+    case "cancel_found": {
+      if (state.phase !== "found_chain") {
+        return { ok: false, error: "Nothing to cancel" };
+      }
+      if (!state.pendingFoundTileId) {
+        return { ok: false, error: "No pending placement" };
+      }
+      return { ok: true };
+    }
+
     case "buy_stock": {
       if (state.phase !== "buy_stock") {
         return { ok: false, error: "Cannot buy stock in current phase" };
